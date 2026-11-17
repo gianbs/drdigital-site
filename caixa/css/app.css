@@ -586,3 +586,16 @@ a.tile:hover { background: color-mix(in srgb, var(--superficie) 92%, var(--texto
   .cartao-dias .tabela th:last-child, .cartao-dias .tabela td:last-child, .cartao-dias .tabela td .fraco { display: none; }
   .cartao-dias .tabela th, .cartao-dias .tabela td { padding-left: 6px; }
 }
+
+/* Lançamentos: dias recolhidos (abrem ao tocar) */
+.dia-cab { min-height: 56px; }
+.dia-cab .linha-txt b::first-letter { text-transform: uppercase; }
+.gira { transition: transform 0.2s ease; }
+.dia-bloco.aberto > .dia-cab { background: color-mix(in srgb, var(--preench) 55%, transparent); }
+.dia-bloco.aberto > .dia-cab .gira { transform: rotate(90deg); }
+.dias-acoes { display: flex; justify-content: center; padding-top: 6px; }
+.sem-largo { display: none; }
+@media (min-width: 700px) {
+  .sem-largo { display: inline; }
+  .sem-estreito { display: none; }
+}

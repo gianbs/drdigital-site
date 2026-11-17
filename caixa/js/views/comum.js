@@ -17,13 +17,14 @@ export function linhaEntrada(e, { botao = false, data = false } = {}) {
   else if (e.pago) estado = `${icon('check')}${rec ? 'Recebido' : 'Pago'}${data ? ` ${dataBR(e.pagoEm)}` : ''}`;
   else estado = data ? `${dataBR(e.vencimento)} · ${prazoTexto(e.vencimento)}` : prazoTexto(e.vencimento);
   const comBotao = botao && !e.pago && !transf;
+  const estadoEsq = comBotao || (data && !transf); // texto longo (com data) vai para a esquerda, sob a descrição
   const linhaEstado = `<small class="estado ${late ? 'txt-perigo' : e.pago ? 'ok' : ''}">${estado}</small>`;
   return `<div class="linha linha-toque" data-acao="editar-lanc" data-id="${esc(e.id)}" role="button" tabindex="0">
     <span class="bolha ${transf ? 'neutra' : rec ? 'entrada' : 'saida'}">${icon(transf ? 'transfer' : rec ? 'inflow' : 'outflow')}</span>
-    <div class="linha-txt"><b>${esc(e.descricao)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}${comBotao ? linhaEstado : ''}</div>
+    <div class="linha-txt"><b>${esc(e.descricao)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}${estadoEsq ? linhaEstado : ''}</div>
     <div class="linha-fim">
       <span class="valor ${rec ? 'pos' : ''}">${transf ? '' : rec ? '+ ' : '− '}${brl(e.valor)}</span>
-      ${comBotao ? `<button type="button" class="btn-pilula" data-acao="pagar" data-id="${esc(e.id)}">${rec ? 'Receber' : 'Pagar'}</button>` : linhaEstado}
+      ${comBotao ? `<button type="button" class="btn-pilula" data-acao="pagar" data-id="${esc(e.id)}">${rec ? 'Receber' : 'Pagar'}</button>` : estadoEsq ? '' : linhaEstado}
     </div>
   </div>`;
 }
