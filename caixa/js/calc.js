@@ -93,7 +93,7 @@ export function resumoMes(ym) {
     const pago = sum(desp.filter((e) => e.pago && ymDe(e.pagoEm) === ym), (e) => e.valor);
     const aReceber = sum(rec.filter((e) => !e.pago && ymDe(e.vencimento) === ym), (e) => e.valor);
     const aPagar = sum(desp.filter((e) => !e.pago && ymDe(e.vencimento) === ym), (e) => e.valor);
-    const vendido = sum(rec.filter((e) => ymDe(dataVenda(e)) === ym), (e) => e.valor);
+    const vendido = sum(rec.filter((e) => e.categoria !== CAT_DIFERENCA && ymDe(dataVenda(e)) === ym), (e) => e.valor);
     const lucro = round2(recebido - pago);
     return {
       ym, recebido, pago, lucro, aReceber, aPagar, vendido,
@@ -160,26 +160,63 @@ export function porCliente(periodo) {
 
 // ---------- Saldos ----------
 
+/** Saldo de cada conta. Com "ate" (AAAA-MM-DD), só conta o que entrou e saiu até aquele dia. */
+function calcularSaldos(ate = '') {
+  const contas = store.all('contas');
+  const mapa = new Map(contas.map((c) => [c.id, round2(c.saldoInicial || 0)]));
+  const padrao = contas[0]?.id;
+  const mexe = (id, v) => {
+    const k = mapa.has(id) ? id : padrao;
+    if (k) mapa.set(k, round2(mapa.get(k) + v));
+  };
+  for (const l of store.all('lancamentos')) {
+    if (!l.pago || l.ignorado || (ate && dataEfetiva(l) > ate)) continue;
+    if (l.tipo === 'receita') mexe(l.contaId, l.valor);
+    else if (l.tipo === 'despesa') mexe(l.contaId, -l.valor);
+    else if (l.tipo === 'transferencia') {
+      mexe(l.contaId, -l.valor);
+      mexe(l.contaDestinoId, l.valor);
+    }
+  }
+  return mapa;
+}
+
 export function saldos() {
   return lembrar('saldos', () => {
-    const contas = store.all('contas');
-    const mapa = new Map(contas.map((c) => [c.id, round2(c.saldoInicial || 0)]));
-    const padrao = contas[0]?.id;
-    const mexe = (id, v) => {
-      const k = mapa.has(id) ? id : padrao;
-      if (k) mapa.set(k, round2(mapa.get(k) + v));
-    };
-    for (const l of store.all('lancamentos')) {
-      if (!l.pago || l.ignorado) continue;
-      if (l.tipo === 'receita') mexe(l.contaId, l.valor);
-      else if (l.tipo === 'despesa') mexe(l.contaId, -l.valor);
-      else if (l.tipo === 'transferencia') {
-        mexe(l.contaId, -l.valor);
-        mexe(l.contaDestinoId, l.valor);
-      }
-    }
-    const porConta = contas.map((c) => ({ conta: c, saldo: mapa.get(c.id) }));
+    const mapa = calcularSaldos();
+    const porConta = store.all('contas').map((c) => ({ conta: c, saldo: mapa.get(c.id) }));
     return { porConta, total: sum(porConta, (x) => x.saldo) };
+  });
+}
+
+// ---------- Fechamento de caixa ----------
+
+export const CAT_DIFERENCA = 'Diferença de caixa';
+export const idFechamento = (contaId, data) => `fch-${contaId}-${data}`;
+export const idAjuste = (fechamentoId) => `aj-${fechamentoId}`;
+
+/** Contas em dinheiro (as que têm gaveta para contar). */
+export function contasCaixa() {
+  const todas = store.all('contas');
+  const cx = todas.filter((c) => c.tipo === 'caixa');
+  return cx.length ? cx : todas;
+}
+
+/**
+ * Compara o que foi contado com o que o app esperava no fim daquele dia.
+ * É calculado na hora: se faltou lançar uma despesa e ela for lançada depois, a diferença some.
+ */
+export function infoFechamento(f) {
+  return lembrar('fch:' + f.id, () => {
+    const saldoEm = (d) => calcularSaldos(d).get(f.contaId) || 0;
+    const aj = store.get(idAjuste(f.id));
+    const ajuste = aj && aj.pago ? (aj.tipo === 'receita' ? aj.valor : -aj.valor) : 0;
+    const inicio = saldoEm(addDias(f.data, -1));
+    const esperado = round2(saldoEm(f.data) - ajuste);
+    const diferenca = round2(f.contado - esperado);
+    const falta = round2(diferenca - ajuste); // o que ainda não foi ajustado
+    const status = falta === 0 ? (ajuste ? 'ajustado' : 'certo') : falta < 0 ? 'faltou' : 'sobrou';
+    return { inicio, movimento: round2(esperado - inicio), esperado, diferenca, ajuste, falta, status };
   });
 }
 

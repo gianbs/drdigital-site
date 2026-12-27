@@ -4,10 +4,11 @@ import { store, config } from './store.js';
 import { $, $$, esc, brl, hoje, uid, round2, addMeses, ymAtual, ymAdd, mesCurto, mesNome, dataBR, dataCurta, prazoTexto, linkWhats, parseMoney } from './util.js';
 import { abrirFolha, confirmar, menuAcoes, aviso, grupo, campo, segmentado, lerForm, erroCampo, selo } from './ui.js';
 import { icon } from './icons.js';
+import { formFechamento, detalheFechamento } from './fechamento.js';
 import { buscarEntrada, gerarParcelas, infoVenda, fimDoFixo, parcelaDoFixo, atrasado, nomeCliente, situacaoClientes } from './calc.js';
 import { salvarLancamento, pagar, desfazerPagamento, excluirEntrada, criarVenda, excluirVenda, excluirFixo, excluirCliente } from './ops.js';
 import { medidor } from './charts.js';
-import { ehFuncionario } from './sync.js';
+import { ehFuncionario, nuvemLigada } from './sync.js';
 
 const contasOps = () => store.all('contas').map((c) => [c.id, c.nome]);
 const clientesOps = () => store.all('clientes').slice().sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')).map((c) => [c.id, c.nome]);
@@ -32,6 +33,9 @@ function ligarNovoCliente(form) {
   });
 }
 
+/** Atalho para o histórico de um registro (só para o dono, com a nuvem ligada). */
+export const linkHistorico = (id) => ehFuncionario() || !nuvemLigada ? '' : `<section class="grupo"><div class="lista"><button type="button" class="linha linha-botao" data-acao="ir" data-rota="#/historico/${esc(id)}">${icon('clock')}<span>Quem lançou e alterou</span></button></div></section>`;
+
 // Funcionário não exclui nada (o banco também recusa).
 const botaoExcluir = (texto) => ehFuncionario() ? '' : `<section class="grupo"><div class="lista"><button type="button" class="linha linha-botao perigo" data-excluir>${icon('trash')}<span>${esc(texto)}</span></button></div></section>`;
 
@@ -42,6 +46,7 @@ export function formLancamento({ id, tipo = 'receita', preset = {} } = {}) {
   const orig = id ? buscarEntrada(id) : null;
   if (id && !orig) return;
   if (orig?.tipo === 'transferencia') return formTransferencia(orig);
+  if (orig?.pago && ehFuncionario()) return verRecebido(orig);
   const contas = store.all('contas');
   let st = orig ? { ...orig } : {
     tipo, descricao: '', valor: 0, vencimento: hoje(), pago: true, pagoEm: hoje(), categoria: '', clienteId: '', fornecedor: '',
@@ -71,6 +76,7 @@ export function formLancamento({ id, tipo = 'receita', preset = {} } = {}) {
         + campo({ rotulo: 'Forma', nome: 'forma', tipo: 'select', valor: st.forma, vazio: 'Não informada', opcoes: comAtual(config().formas, st.forma) }),
         st.pago ? '' : rec ? 'Fica em “A receber” até você marcar como recebido.' : 'Fica em “A pagar” até você marcar como pago.')}
       ${grupo('', campo({ rotulo: 'Observação', nome: 'obs', tipo: 'textarea', valor: st.obs || '', dica: 'Opcional' }))}
+      ${orig && !orig.virtual ? linkHistorico(orig.id) : ''}
       ${orig ? botaoExcluir(fixo ? 'Pular este mês' : 'Excluir lançamento') : ''}`;
   };
 
@@ -128,6 +134,17 @@ export function formLancamento({ id, tipo = 'receita', preset = {} } = {}) {
   return folha;
 }
 
+/** Funcionário: receita já recebida é só para consulta (o banco também recusa a alteração). */
+function verRecebido(e) {
+  const item = (r, v) => (v ? `<div class="linha"><span class="campo-rotulo">${esc(r)}</span><span class="linha-valor solto">${esc(v)}</span></div>` : '');
+  abrirFolha({
+    titulo: 'Receita recebida',
+    corpo: `<div class="resumo-folha"><b>${esc(e.descricao)}</b><div class="resumo-num"><strong>${brl(e.valor)}</strong>${selo('Recebido', 'bom', 'checkCircle')}</div></div>
+      ${grupo('', item('Cliente', nomeCliente(e.clienteId)) + item('Recebido em', dataBR(e.pagoEm)) + item('Forma', e.forma) + item('Conta', store.get(e.contaId)?.nome) + item('Categoria', e.categoria) + item('Observação', e.obs),
+        'Depois de recebida, a receita só pode ser corrigida pelo dono do caixa.')}`,
+  });
+}
+
 // ---------- Receber / pagar uma conta em aberto ----------
 
 export function formPagamento(id) {
@@ -161,7 +178,7 @@ export function formPagamento(id) {
           salvarLancamento({ ...base, id: uid(), valor: resto, pago: false, pagoEm: '', descricao: e.descricao.replace(/ \(restante\)$/, '') + ' (restante)', criadoEm: '' });
         }
       });
-      aviso(resto > 0 ? `Recebimento parcial. Restam ${brl(resto)} em aberto.` : rec ? 'Recebimento registrado' : 'Pagamento registrado', { acao: resto > 0 ? null : () => desfazerPagamento(id) });
+      aviso(resto > 0 ? `Recebimento parcial. Restam ${brl(resto)} em aberto.` : rec ? 'Recebimento registrado' : 'Pagamento registrado', { acao: resto > 0 || ehFuncionario() ? null : () => desfazerPagamento(id) });
     },
   });
 }
@@ -242,7 +259,9 @@ export function linhaParcela(p, { mostrarCliente = false } = {}) {
   return `<div class="linha linha-toque" data-acao="editar-lanc" data-id="${p.id}" role="button" tabindex="0">
     <div class="linha-txt"><b>${esc(mostrarCliente ? p.descricao : tit)}</b><small class="${atrasado(p) ? 'txt-perigo' : ''}">${esc(mostrarCliente ? `${tit !== p.descricao ? tit + ' · ' : ''}${sub}` : sub)}</small></div>
     <span class="valor">${brl(p.valor)}</span>
-    ${p.pago
+    ${p.pago && ehFuncionario()
+      ? `<span class="btn-ic ok" role="img" aria-label="Recebido">${icon('checkCircle')}</span>`
+      : p.pago
       ? `<button type="button" class="btn-ic ok" data-acao="desfazer-pag" data-id="${p.id}" aria-label="Desfazer recebimento" title="Desfazer">${icon('checkCircle')}</button>`
       : `<button type="button" class="btn-pilula" data-acao="pagar" data-id="${p.id}">${rec ? 'Receber' : 'Pagar'}</button>`}
   </div>`;
@@ -507,6 +526,7 @@ export function menuNovo() {
       { rotulo: 'Receita', sub: 'Venda à vista ou valor a receber', icone: 'inflow', fn: () => formLancamento({ tipo: 'receita' }) },
       { rotulo: 'Venda parcelada', sub: 'Com ou sem entrada', icone: 'layers', fn: () => formVenda() },
       { rotulo: 'Cliente', icone: 'userPlus', fn: () => formCliente() },
+      { rotulo: 'Fechar o caixa', sub: 'Contar o dinheiro da gaveta', icone: 'cash', fn: () => formFechamento() },
     ], 'Novo');
   }
   menuAcoes([
@@ -516,11 +536,14 @@ export function menuNovo() {
     { rotulo: 'Cliente', icone: 'userPlus', fn: () => formCliente() },
     { rotulo: 'Gasto fixo', sub: 'Aluguel, financiamento, mensalidade', icone: 'repeat', fn: () => formFixo() },
     { rotulo: 'Transferência entre contas', icone: 'transfer', fn: () => formTransferencia() },
+    { rotulo: 'Fechar o caixa', sub: 'Contar o dinheiro da gaveta', icone: 'cash', fn: () => formFechamento() },
   ], 'Novo');
 }
 
 /** Ações comuns disparadas por data-acao em qualquer tela ou folha. */
 export const acoesGlobais = {
+  'fechar-caixa': (el) => formFechamento({ id: el.dataset.id }),
+  'abrir-fechamento': (el) => detalheFechamento(el.dataset.id),
   'novo': () => menuNovo(),
   'nova-receita': () => formLancamento({ tipo: 'receita' }),
   'nova-despesa': () => formLancamento({ tipo: 'despesa' }),

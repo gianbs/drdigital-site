@@ -32,7 +32,7 @@ let relogio = null;
 export const estado = { status: nuvemLigada ? 'saiu' : 'local', email: '', erro: '', ultima: null, ofertaLocal: false, papel: 'dono' };
 /** Funcionário: só lança receitas, vendas e clientes. O banco não entrega despesas nem resumos a ele. */
 export const ehFuncionario = () => estado.papel === 'funcionario';
-const podeGravar = (d) => !d.deleted && (d.col === 'clientes' || d.col === 'vendas' || (d.col === 'lancamentos' && d.data?.tipo === 'receita'));
+const podeGravar = (d) => !d.deleted && (d.col === 'clientes' || d.col === 'vendas' || d.col === 'fechamentos' || (d.col === 'lancamentos' && d.data?.tipo === 'receita'));
 
 /** Descobre se quem entrou é funcionário de alguém (tabela caixa_membros). Guarda a resposta para abrir sem internet. */
 async function descobrirPapel(user) {
@@ -91,12 +91,45 @@ async function empurrar() {
   const sujos = ehFuncionario() ? store.sujos().filter(podeGravar) : store.sujos();
   for (let i = 0; i < sujos.length; i += 200) {
     const parte = sujos.slice(i, i + 200);
-    const linhas = parte.map((d) => ({ user_id: donoId, id: d.id, col: d.col, data: d.data, deleted: d.deleted }));
-    const { data, error } = await sb.from(TABELA).upsert(linhas, { onConflict: 'user_id,id' }).select('id,updated_at');
-    if (error) throw error;
-    const carimbo = new Map((data || []).map((r) => [r.id, r.updated_at]));
-    store.marcarLimpos(parte.map((d) => ({ id: d.id, updatedAt: d.updatedAt, remoto: carimbo.get(d.id) })));
+    try {
+      await enviar(parte);
+    } catch (e) {
+      if (e?.code !== '42501') throw e;
+      // O banco recusou algum registro do lote: envia um por um para que ele não segure os outros.
+      for (const d of parte) {
+        try {
+          await enviar([d]);
+        } catch (e2) {
+          if (e2?.code !== '42501') throw e2;
+          console.warn('Registro recusado pelas regras do banco:', d.col, d.id);
+        }
+      }
+    }
   }
+}
+
+async function enviar(parte) {
+  const linhas = parte.map((d) => ({ user_id: donoId, id: d.id, col: d.col, data: d.data, deleted: d.deleted }));
+  const { data, error } = await sb.from(TABELA).upsert(linhas, { onConflict: 'user_id,id' }).select('id,updated_at');
+  if (error) throw error;
+  const carimbo = new Map((data || []).map((r) => [r.id, r.updated_at]));
+  // O banco pode descartar uma alteração do funcionário (receita já recebida). Sem o carimbo, o puxar() traz de volta o valor que valeu.
+  store.marcarLimpos(parte.map((d) => ({ id: d.id, updatedAt: d.updatedAt, remoto: ehFuncionario() ? undefined : carimbo.get(d.id) })));
+}
+
+/** Histórico de alterações (só o dono recebe). Devolve do mais recente para o mais antigo. */
+export async function lerHistorico({ registro = '', papel = '', antesDe = 0, limite = 50 } = {}) {
+  if (!sb || !usuario) throw new Error('O histórico precisa da nuvem ligada.');
+  let q = sb.from('caixa_historico').select('id,registro_id,col,acao,autor_email,papel,antes,depois,em').order('id', { ascending: false }).limit(limite);
+  if (registro) q = q.eq('registro_id', registro);
+  if (papel) q = q.eq('papel', papel);
+  if (antesDe) q = q.lt('id', antesDe);
+  const { data, error } = await q;
+  if (error) {
+    if (/does not exist|could not find the table|schema cache/i.test(error.message || '')) throw new Error('Falta ativar o histórico: rode o arquivo supabase/historico-e-fechamento.sql no Supabase.');
+    throw new Error(traduzir(error));
+  }
+  return data;
 }
 
 export async function sincronizar() {

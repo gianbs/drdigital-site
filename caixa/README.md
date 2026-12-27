@@ -11,8 +11,10 @@ Aplicativo web de controle de caixa. Funciona no celular, no tablet e no computa
 - **Clientes:** ficha com histórico, total em aberto, situação (em dia / em atraso) e cobrança pronta pelo WhatsApp.
 - **Gastos fixos:** aluguel, salários, internet etc. entram sozinhos nas contas de cada mês. Os parcelados mostram a parcela atual, quanto falta e **quando acabam**. Também aceita receitas recorrentes (contratos mensais).
 - **Contas:** caixa em dinheiro, banco/Pix, saldo inicial e transferências entre contas (sangria/depósito).
+- **Fechamento de caixa:** contagem da gaveta por cédulas ou pelo total, com a diferença (sobrou / faltou) em relação ao esperado e opção de lançar o ajuste.
+- **Histórico:** quem criou, alterou ou excluiu cada registro, com o valor antes e depois. Gravado pelo banco; só o dono lê.
 - **Relatórios:** resultado mês a mês, receitas e despesas por categoria, melhores clientes, formas de recebimento.
-- **Exportar para planilha:** arquivo `.xlsx` com 9 abas (resumo mensal, resumo diário, lançamentos, a receber, a pagar, clientes, vendas parceladas, fixos e contas), além de CSV e backup.
+- **Exportar para planilha:** arquivo `.xlsx` com 10 abas (fechamentos, resumo mensal, resumo diário, lançamentos, a receber, a pagar, clientes, vendas parceladas, fixos e contas), além de CSV e backup.
 
 ## Onde os dados ficam
 
@@ -53,6 +55,9 @@ O funcionário entra com e-mail e senha próprios e trabalha no mesmo caixa, mas
 |---|---|---|
 | Lançar receitas, vendas parceladas e clientes | sim | sim |
 | Receber parcelas e cobrar pelo WhatsApp | sim | sim |
+| Contar a gaveta no fechamento | sim | sim |
+| Ver a diferença do fechamento e o histórico | sim | não |
+| Alterar uma receita já recebida | sim | não |
 | Resumo, relatórios, saldos e exportação | sim | não |
 | Despesas, gastos fixos e contas a pagar | sim | não |
 | Excluir lançamentos, vendas e clientes | sim | não |
@@ -104,6 +109,7 @@ A página tem `noindex`, então não aparece no Google.
 - `js/demo.js`: dados de exemplo
 - `supabase/schema.sql`: tabela e regras de segurança
 - `supabase/funcionarios.sql`: acesso limitado para funcionários
+- `supabase/historico-e-fechamento.sql`: histórico, trava de receitas recebidas e fechamento (rodar depois do anterior)
 - `vendor/supabase.js`: biblioteca oficial do Supabase (licença MIT)
 - `sw.js` e `manifest.webmanifest`: instalação e uso sem internet
 

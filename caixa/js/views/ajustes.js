@@ -64,6 +64,7 @@ export default {
     const c = config();
     if (ehFuncionario()) {
       return `
+        ${grupo('Caixa', linhaNav('cash', 'Fechamento de caixa', '', 'ir', 'data-rota="#/fechamento"'))}
         ${nuvem()}
         ${grupo('Aparência', `<div class="linha campo"><span class="campo-rotulo">Tema</span>${segmentado('tema', [['auto', 'Automático'], ['claro', 'Claro'], ['escuro', 'Escuro']], temaAtual(), 'data-muda="tema"')}</div>`)}
         <p class="rodape-app">Acesso de funcionário · ${esc(c.empresa)}</p>`;

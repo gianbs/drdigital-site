@@ -38,7 +38,7 @@ $$;
 create or replace function public.caixa_pode_ler(col text, data jsonb, deleted boolean) returns boolean
 language sql immutable as $$
   select deleted
-      or col in ('clientes', 'vendas', 'config', 'contas')
+      or col in ('clientes', 'vendas', 'config', 'contas', 'fechamentos')
       or (col = 'lancamentos' and data ->> 'tipo' = 'receita')
 $$;
 
@@ -46,7 +46,7 @@ $$;
 create or replace function public.caixa_pode_gravar(col text, data jsonb, deleted boolean) returns boolean
 language sql immutable as $$
   select not deleted
-     and (col in ('clientes', 'vendas') or (col = 'lancamentos' and data ->> 'tipo' = 'receita'))
+     and (col in ('clientes', 'vendas', 'fechamentos') or (col = 'lancamentos' and data ->> 'tipo' = 'receita'))
 $$;
 
 drop policy if exists "caixa: ler os meus" on public.caixa_registros;

@@ -2,7 +2,7 @@
 
 import { store } from './store.js';
 import { hoje, round2, uid } from './util.js';
-import { gerarParcelas, buscarEntrada } from './calc.js';
+import { gerarParcelas, buscarEntrada, idFechamento, idAjuste, infoFechamento, CAT_DIFERENCA } from './calc.js';
 
 const CAMPOS = ['tipo', 'descricao', 'valor', 'vencimento', 'pago', 'pagoEm', 'categoria', 'clienteId', 'fornecedor', 'forma',
   'contaId', 'contaDestinoId', 'obs', 'vendaId', 'parcelaN', 'parcelaTotal', 'entrada', 'fixoId', 'competencia', 'ignorado', 'criadoEm'];
@@ -108,4 +108,28 @@ export function excluirFixo(id, { apagarHistorico = false } = {}) {
 
 export function excluirCliente(id) {
   store.remove(id);
+}
+
+/** Guarda a contagem da gaveta. Há um fechamento por conta e por dia: contar de novo corrige o anterior. */
+export function salvarFechamento({ data, contaId, contado, cedulas, obs, por }) {
+  return store.put('fechamentos', { id: idFechamento(contaId, data), data, contaId, contado: round2(contado), cedulas: cedulas || {}, obs: obs || '', por: por || '', em: new Date().toISOString() });
+}
+
+/** Lança a sobra ou a falta para o saldo do app ficar igual ao da gaveta. */
+export function ajustarFechamento(id) {
+  const f = store.get(id);
+  if (!f) return;
+  const { diferenca } = infoFechamento(f);
+  if (!diferenca) return store.remove(idAjuste(id));
+  salvarLancamento({
+    id: idAjuste(id), tipo: diferenca > 0 ? 'receita' : 'despesa', descricao: diferenca > 0 ? 'Sobra de caixa' : 'Falta de caixa', categoria: CAT_DIFERENCA,
+    valor: Math.abs(diferenca), vencimento: f.data, pago: true, pagoEm: f.data, contaId: f.contaId, forma: 'Dinheiro',
+  });
+}
+
+export function excluirFechamento(id) {
+  store.lote(() => {
+    store.remove(idAjuste(id));
+    store.remove(id);
+  });
 }

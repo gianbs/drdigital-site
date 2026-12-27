@@ -18,9 +18,11 @@ export default {
       <section class="grupo"><div class="lista">
         ${item('#/vendas', 'vendas', 'Vendas parceladas', vendas.length ? `${vendas.length} em aberto · falta receber ${brl(sum(vendas, (i) => i.aberto))}` : 'Com ou sem entrada')}
         ${item('#/fixos', 'fixos', 'Gastos fixos', `${brl(totalFixosMes('despesa'))} neste mês`)}
+        ${item('#/fechamento', 'fechamento', 'Fechamento de caixa', 'Contar a gaveta e conferir a diferença')}
         ${item('#/relatorios', 'relatorios', 'Relatórios', 'Resultado do ano e exportação para planilha')}
       </div></section>
       <section class="grupo"><div class="lista">
+        ${item('#/historico', 'historico', 'Histórico', 'Quem lançou, alterou ou excluiu')}
         ${item('#/ajustes', 'ajustes', 'Ajustes', nuvem)}
       </div></section>`;
   },

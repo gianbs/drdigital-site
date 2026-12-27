@@ -599,3 +599,8 @@ a.tile:hover { background: color-mix(in srgb, var(--superficie) 92%, var(--texto
   .sem-largo { display: inline; }
   .sem-estreito { display: none; }
 }
+
+/* Fechamento e histórico */
+.empurra, .solto { margin-left: auto; }
+.linha-valor.solto { max-width: 65%; white-space: normal; text-align: right; }
+.linha-txt .mudanca { color: var(--texto); }

@@ -15,16 +15,19 @@ import fixos from './views/fixos.js';
 import relatorios from './views/relatorios.js';
 import ajustes, { acoesDados, aplicarTema } from './views/ajustes.js';
 import mais from './views/mais.js';
+import fechamento from './views/fechamento.js';
+import historico from './views/historico.js';
 
-const TELAS = { resumo, lancamentos, contas, vendas, clientes, fixos, relatorios, ajustes, mais };
+const TELAS = { resumo, lancamentos, contas, vendas, clientes, fixos, relatorios, ajustes, mais, fechamento, historico };
 const MENU = [
   ['resumo', 'Resumo'], ['lancamentos', 'Lançamentos'], ['contas', 'A receber e a pagar'], ['vendas', 'Vendas parceladas'],
-  ['clientes', 'Clientes'], ['fixos', 'Gastos fixos'], ['relatorios', 'Relatórios'], ['ajustes', 'Ajustes'],
+  ['clientes', 'Clientes'], ['fixos', 'Gastos fixos'], ['fechamento', 'Fechamento de caixa'], ['relatorios', 'Relatórios'],
+  ['historico', 'Histórico'], ['ajustes', 'Ajustes'],
 ];
 const ABAS = [['resumo', 'Resumo'], ['lancamentos', 'Lançamentos'], ['contas', 'Contas'], ['clientes', 'Clientes'], ['mais', 'Mais']];
-const DENTRO_DE_MAIS = ['vendas', 'fixos', 'relatorios', 'ajustes'];
+const DENTRO_DE_MAIS = ['vendas', 'fixos', 'fechamento', 'relatorios', 'historico', 'ajustes'];
 // Funcionário: só as telas de venda e recebimento.
-const MENU_FUNC = [['lancamentos', 'Receitas'], ['contas', 'A receber'], ['vendas', 'Vendas parceladas'], ['clientes', 'Clientes'], ['ajustes', 'Conta']];
+const MENU_FUNC = [['lancamentos', 'Receitas'], ['contas', 'A receber'], ['vendas', 'Vendas parceladas'], ['clientes', 'Clientes'], ['fechamento', 'Fechamento de caixa'], ['ajustes', 'Conta']];
 const ABAS_FUNC = [['lancamentos', 'Receitas'], ['contas', 'A receber'], ['vendas', 'Vendas'], ['clientes', 'Clientes'], ['ajustes', 'Conta']];
 const func = () => nuvem.ehFuncionario();
 const inicio = () => (func() ? 'lancamentos' : 'resumo');
@@ -81,14 +84,14 @@ function desenhar(manter = true) {
   tela.montar?.(visao);
 
   const emMais = !func() && DENTRO_DE_MAIS.includes(nome);
-  const abaAtiva = emMais ? 'mais' : nome;
+  const abaAtiva = emMais ? 'mais' : func() && nome === 'fechamento' ? 'ajustes' : nome;
   $$('[data-aba]').forEach((a) => a.classList.toggle('ativo', a.dataset.aba === abaAtiva));
   $$('[data-nav]').forEach((a) => {
     a.classList.toggle('ativo', a.dataset.nav === nome);
     a.dataset.nav === nome ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
   });
   const voltar = $('.topo-voltar');
-  const destino = emMais ? ['#/mais', 'Mais'] : nome === 'clientes' && param ? ['#/clientes', 'Clientes'] : null;
+  const destino = emMais ? ['#/mais', 'Mais'] : nome === 'clientes' && param ? ['#/clientes', 'Clientes'] : func() && nome === 'fechamento' ? ['#/ajustes', 'Conta'] : null;
   voltar.hidden = !destino;
   $('.topo-logo').hidden = !!destino;
   if (destino) {

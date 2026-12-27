@@ -2,7 +2,7 @@
 
 import { store, config } from './store.js';
 import { hoje, ymAtual, ymAdd, ymDe, mesCurto, baixar, diasEntre, round2, semAcento } from './util.js';
-import { entradas, resumoMes, resumoDias, saldos, situacaoClientes, infoVenda, infoFixo, abertos, nomeCliente, nomeConta, dataEfetiva } from './calc.js';
+import { entradas, resumoMes, resumoDias, infoFechamento, saldos, situacaoClientes, infoVenda, infoFixo, abertos, nomeCliente, nomeConta, dataEfetiva } from './calc.js';
 import { criarXlsx } from './xlsx.js';
 
 const SIT = { atraso: 'Em atraso', emdia: 'Em dia', quitado: 'Quitado', novo: 'Sem compras' };
@@ -111,6 +111,12 @@ export function montarPlanilhas() {
         { titulo: 'Dia do vencimento', tipo: 'numero', largura: 16 }, { titulo: 'Início', largura: 10 }, { titulo: 'Parcelado', largura: 10 }, { titulo: 'Parcela atual', tipo: 'numero', largura: 12 },
         { titulo: 'Total de parcelas', tipo: 'numero', largura: 16 }, { titulo: 'Termina em', largura: 14 }, { titulo: 'Falta pagar', tipo: 'moeda', largura: 16 }, { titulo: 'Situação', largura: 12 }],
       linhas: fixos },
+    { nome: 'Fechamentos', colunas: [{ titulo: 'Dia', tipo: 'data', largura: 12 }, { titulo: 'Conta', largura: 24 }, { titulo: 'Esperado', tipo: 'moeda', largura: 14 }, { titulo: 'Contado', tipo: 'moeda', largura: 14 },
+        { titulo: 'Diferença', tipo: 'moeda', largura: 14 }, { titulo: 'Ajustado', largura: 10 }, { titulo: 'Contado por', largura: 28 }, { titulo: 'Observação', largura: 30 }],
+      linhas: store.all('fechamentos').slice().sort((a, b) => a.data.localeCompare(b.data)).map((f) => {
+        const i = infoFechamento(f);
+        return [f.data, nomeConta(f.contaId), i.esperado, f.contado, i.diferenca, i.status === 'ajustado' ? 'Sim' : i.diferenca ? 'Não' : '', f.por || '', f.obs || ''];
+      }) },
     { nome: 'Contas', colunas: [{ titulo: 'Conta', largura: 28 }, { titulo: 'Saldo inicial', tipo: 'moeda', largura: 16 }, { titulo: 'Saldo atual', tipo: 'moeda', largura: 16 }],
       linhas: contas, total: ['Total', soma(contas, 1), sd.total] },
   ];
