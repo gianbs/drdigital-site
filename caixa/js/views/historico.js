@@ -23,7 +23,7 @@ const CAMPOS = {
   descricao: 'Descrição', nome: 'Nome', valor: 'Valor', total: 'Total', contado: 'Contado', pago: 'Pago', pagoEm: 'Data do pagamento', vencimento: 'Vencimento', data: 'Data',
   categoria: 'Categoria', clienteId: 'Cliente', fornecedor: 'Fornecedor', forma: 'Forma', contaId: 'Conta', contaDestinoId: 'Conta de destino', obs: 'Observação', tipo: 'Tipo',
   telefone: 'WhatsApp', doc: 'CPF/CNPJ', email: 'E-mail', endereco: 'Endereço', dia: 'Dia do vencimento', inicio: 'Início', fim: 'Término', parcelado: 'Parcelado', parcelas: 'Parcelas',
-  parcelaInicial: 'Parcela inicial', ativo: 'Ativo', ignorado: 'Mês pulado', saldoInicial: 'Saldo inicial', empresa: 'Nome da empresa', metaMensal: 'Meta mensal', margemAlvo: 'Margem desejada (%)',
+  parcelaInicial: 'Parcela inicial', ativo: 'Ativo', ignorado: 'Mês pulado', saldoInicial: 'Saldo inicial', empresa: 'Nome da empresa', metaMensal: 'Meta mensal', margemAlvo: 'Margem desejada (%)', horaFechar: 'Hora do aviso de fechamento',
   categoriasReceita: 'Categorias de receita', categoriasDespesa: 'Categorias de despesa', formas: 'Formas de pagamento',
 };
 const DINHEIRO = ['valor', 'total', 'contado', 'saldoInicial', 'metaMensal'];

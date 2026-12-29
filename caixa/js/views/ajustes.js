@@ -77,6 +77,7 @@ export default {
         + linhaNav('target', 'Meta de vendas por mês', c.metaMensal ? brl(c.metaMensal) : 'Definir', 'editar-empresa')
         + linhaNav('up', 'Margem de lucro desejada', pct((c.margemAlvo || 0) / 100), 'editar-empresa'),
         'A margem desejada define quando o painel mostra “Lucro saudável”.')}
+      ${grupo('Fechamento de caixa', campo({ rotulo: 'Avisar para fechar', nome: 'horaFechar', tipo: 'select', valor: c.horaFechar, opcoes: [[0, 'Não avisar'], ...Array.from({ length: 15 }, (_, i) => [i + 8, `A partir das ${i + 8}h`])], attrs: 'data-muda="horaFechar"' }), 'O aviso aparece para você e para o funcionário nos dias com movimento, até a gaveta ser contada.')}
       ${grupo('Contas e saldos',
         sd.porConta.map((x) => `<button type="button" class="linha linha-toque" data-acao="editar-conta" data-id="${x.conta.id}"><span class="bolha neutra">${icon(x.conta.tipo === 'caixa' ? 'cash' : 'bank')}</span><div class="linha-txt"><b>${esc(x.conta.nome)}</b><small>Saldo inicial ${brl(x.conta.saldoInicial || 0)}</small></div><span class="valor ${x.saldo < 0 ? 'txt-perigo' : ''}">${brl(x.saldo)}</span>${icon('chevR', 'seta')}</button>`).join('')
         + `<button type="button" class="linha linha-botao" data-acao="nova-conta">${icon('plus')}<span>Nova conta</span></button>
@@ -112,6 +113,7 @@ export default {
   },
   mudou(nome, valor) {
     if (nome === 'tema') aplicarTema(valor);
+    if (nome === 'horaFechar') salvarConfig({ horaFechar: Number(valor) });
   },
   acoes: {
     'editar-empresa': () => {

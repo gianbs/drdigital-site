@@ -278,6 +278,7 @@ export const PADRAO = {
   empresa: 'Dr Digital Gráfica',
   metaMensal: 0,
   margemAlvo: 20,
+  horaFechar: 17, // a partir desta hora o app avisa que já dá para fechar o caixa (0 = não avisar)
   categoriasReceita: [
     'Impressão digital', 'Impressão offset', 'Banners e lonas', 'Carimbos', 'Cartões de visita',
     'Panfletos', 'Adesivos', 'Blocos e talões', 'Criação de arte', 'Acabamento', 'Outras receitas',

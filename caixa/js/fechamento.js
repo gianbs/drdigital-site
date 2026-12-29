@@ -1,7 +1,7 @@
 // Fechamento de caixa: contar o dinheiro da gaveta e comparar com o que o app esperava.
 // A contagem é "às cegas": quem conta só vê o resultado depois de salvar (e o funcionário não vê a diferença).
 
-import { store } from './store.js';
+import { store, config } from './store.js';
 import { $, esc, brl, hoje, round2, dataBR, dataExtenso, parseMoney } from './util.js';
 import { excluirComDesfazer, abrirFolha, confirmar, aviso, grupo, campo, lerForm, erroCampo, selo } from './ui.js';
 import { icon } from './icons.js';
@@ -67,6 +67,36 @@ function somaCedulas(form) {
   const el = form.elements;
   return round2(CEDULAS.reduce((t, n) => t + n * Math.max(0, Math.floor(Number(el[`c${n}`].value) || 0)), 0) + parseMoney(el.moedas.value));
 }
+
+// ---------- Aviso "já pode fechar o caixa" ----------
+
+const CHAVE_ADIADO = 'caixa-aviso-fechar-adiado';
+let adiadoEm = '';
+try {
+  adiadoEm = localStorage.getItem(CHAVE_ADIADO) || '';
+} catch (e) { /* sem armazenamento: vale só nesta sessão */ }
+
+/** Já passou da hora, houve movimento hoje, ninguém contou a gaveta e o aviso não foi dispensado. */
+export function podeAvisarFechamento() {
+  const hora = Number(config().horaFechar) || 0;
+  const h = hoje();
+  if (!hora || new Date().getHours() < hora || adiadoEm === h) return false;
+  if (store.all('fechamentos').some((f) => f.data === h)) return false;
+  return store.all('lancamentos').some((l) => l.pago && !l.ignorado && l.pagoEm === h);
+}
+
+export function adiarAvisoFechamento() {
+  adiadoEm = hoje();
+  try {
+    localStorage.setItem(CHAVE_ADIADO, adiadoEm);
+  } catch (e) { /* vale só nesta sessão */ }
+}
+
+export const bannerFechamento = () => `<section class="banner" role="status">
+  <span class="bolha marca">${icon('cash')}</span>
+  <div class="banner-txt"><b>Já pode fechar o caixa de hoje</b><small>Conte o dinheiro da gaveta depois do último recebimento.</small></div>
+  <div class="banner-botoes"><button type="button" class="btn" data-acao="fechar-caixa">Fechar o caixa</button><button type="button" class="btn-texto" data-acao="adiar-fechamento">Hoje não</button></div>
+</section>`;
 
 const linhaValor = (r, v, cls = '') => `<div class="linha"><span class="campo-rotulo">${esc(r)}</span><span class="valor empurra ${cls}">${v}</span></div>`;
 

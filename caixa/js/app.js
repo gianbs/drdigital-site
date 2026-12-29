@@ -6,6 +6,7 @@ import { icon } from './icons.js';
 import { confirmar, aviso, fecharTodas, esconderDica } from './ui.js';
 import { acoesGlobais } from './forms.js';
 import * as nuvem from './sync.js';
+import { podeAvisarFechamento, adiarAvisoFechamento, bannerFechamento } from './fechamento.js';
 import resumo from './views/resumo.js';
 import lancamentos from './views/lancamentos.js';
 import contas from './views/contas.js';
@@ -31,7 +32,24 @@ const MENU_FUNC = [['lancamentos', 'Receitas'], ['contas', 'A receber'], ['venda
 const ABAS_FUNC = [['lancamentos', 'Receitas'], ['contas', 'A receber'], ['vendas', 'Vendas'], ['clientes', 'Clientes'], ['ajustes', 'Conta']];
 const func = () => nuvem.ehFuncionario();
 const inicio = () => (func() ? 'lancamentos' : 'resumo');
-const ACOES = { ...acoesGlobais, ...acoesDados };
+const ACOES = {
+  ...acoesGlobais,
+  ...acoesDados,
+  'adiar-fechamento': () => {
+    adiarAvisoFechamento();
+    pintarBanner();
+  },
+};
+
+/** Aviso de fechamento, só nas telas do dia a dia. Redesenha apenas quando muda. */
+const TELAS_COM_BANNER = ['resumo', 'lancamentos', 'contas'];
+function pintarBanner() {
+  const el = $('#banner');
+  if (!el) return;
+  const mostrar = TELAS_COM_BANNER.includes(rota().nome) && podeAvisarFechamento();
+  if (mostrar === !!el.firstChild) return;
+  el.innerHTML = mostrar ? bannerFechamento() : '';
+}
 
 let pronto = false;
 
@@ -58,7 +76,7 @@ function casca() {
         <span class="topo-mini" aria-hidden="true"></span>
         <div class="topo-acoes"><a class="btn-ic" href="#/ajustes" id="nuvem-topo"></a></div>
       </header>
-      <main id="tela" tabindex="-1"><h1 class="titulo-grande"></h1><div id="visao" class="visao"></div></main>
+      <main id="tela" tabindex="-1"><h1 class="titulo-grande"></h1><div id="banner"></div><div id="visao" class="visao"></div></main>
     </div>
     <nav class="abas" aria-label="Abas">
       <div class="abas-capsula">${ABAS_.map(([r, t]) => `<a href="#/${r}" data-aba="${r}">${icon(r)}<span>${t}</span></a>`).join('')}</div>
@@ -82,6 +100,7 @@ function desenhar(manter = true) {
   esconderDica();
   visao.innerHTML = tela.render(param);
   tela.montar?.(visao);
+  pintarBanner();
 
   const emMais = !func() && DENTRO_DE_MAIS.includes(nome);
   const abaAtiva = emMais ? 'mais' : func() && nome === 'fechamento' ? 'ajustes' : nome;
@@ -110,6 +129,10 @@ function desenhar(manter = true) {
     }
   }
 }
+
+// Com o app aberto, o aviso aparece sozinho quando chega a hora.
+setInterval(() => pronto && pintarBanner(), 30000);
+document.addEventListener('visibilitychange', () => pronto && document.visibilityState === 'visible' && pintarBanner());
 
 let quadro = 0;
 const agendar = () => {
