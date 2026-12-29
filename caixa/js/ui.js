@@ -287,6 +287,7 @@ export function erroCampo(form, nome, texto) {
   const el = form.elements[nome];
   const alvo = el?.length && !el.tagName ? el[0] : el;
   aviso(texto, { tipo: 'erro' });
+  if (alvo?.closest('[data-detalhes][hidden]')) $('[data-abre-detalhes] button', form)?.click();
   alvo?.closest('.linha')?.classList.add('invalido');
   alvo?.focus?.();
   return false;

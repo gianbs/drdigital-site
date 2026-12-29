@@ -1,7 +1,7 @@
 // Formulários (folhas) de cadastro e edição.
 
 import { store, config } from './store.js';
-import { $, $$, esc, brl, hoje, uid, round2, addMeses, ymAtual, ymAdd, mesCurto, mesNome, dataBR, dataCurta, prazoTexto, linkWhats, parseMoney } from './util.js';
+import { $, $$, esc, brl, hoje, uid, round2, addMeses, ymAtual, ymAdd, mesCurto, mesNome, dataBR, dataCurta, prazoTexto, linkWhats, parseMoney, semAcento, soDigitos } from './util.js';
 import { temCamadaAberta, excluirComDesfazer, abrirFolha, confirmar, menuAcoes, aviso, grupo, campo, segmentado, lerForm, erroCampo, selo } from './ui.js';
 import { icon } from './icons.js';
 import { formFechamento, detalheFechamento } from './fechamento.js';
@@ -11,7 +11,6 @@ import { medidor } from './charts.js';
 import { ehFuncionario, nuvemLigada } from './sync.js';
 
 const contasOps = () => store.all('contas').map((c) => [c.id, c.nome]);
-const clientesOps = () => store.all('clientes').slice().sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')).map((c) => [c.id, c.nome]);
 const categorias = (tipo) => (tipo === 'receita' ? config().categoriasReceita : config().categoriasDespesa);
 const comAtual = (lista, atual) => (atual && !lista.includes(atual) ? [...lista, atual] : lista);
 
@@ -33,22 +32,102 @@ function ligarContaDaForma(form, nomeForma = 'forma', nomeConta = 'contaId') {
   });
 }
 
+/** Campo de cliente: mostra o nome e abre a tela de busca ao tocar. */
 function campoCliente(valor, rotulo = 'Cliente', vazio = 'Sem cliente') {
-  return campo({ rotulo, nome: 'clienteId', tipo: 'select', valor, vazio, opcoes: [...clientesOps(), ['__novo', '+ Novo cliente…']] });
+  return `<div class="linha linha-toque campo-cliente" data-cliente-campo>
+    <input type="hidden" name="clienteId" value="${esc(valor || '')}">
+    <button type="button" class="cobre" data-escolher data-vazio="${esc(vazio)}" aria-label="${esc(rotulo)}: ${esc(nomeCliente(valor) || vazio)}"></button>
+    <span class="campo-rotulo">${esc(rotulo)}</span><span class="linha-valor solto" data-nome>${esc(nomeCliente(valor) || vazio)}</span>${icon('chevR', 'seta')}</div>`;
 }
-/** Liga a opção "+ Novo cliente…" de um select de cliente. */
-function ligarNovoCliente(form) {
-  const sel = form.elements.clienteId;
-  if (!sel) return;
-  sel.addEventListener('change', () => {
-    if (sel.value !== '__novo') return;
-    sel.value = '';
-    formCliente(null, (c) => {
-      const o = new Option(c.nome, c.id, true, true);
-      sel.add(o, sel.options[sel.options.length - 1]);
-      sel.dispatchEvent(new Event('input', { bubbles: true }));
+/** Liga os campos de cliente de um formulário (uma vez só; vale mesmo que o formulário seja redesenhado). */
+function ligarCliente(form, opcional = true) {
+  form.addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-escolher]');
+    if (!b) return;
+    escolherCliente({
+      atual: form.elements.clienteId.value,
+      opcional,
+      aoEscolher: (id) => {
+        const linha = form.querySelector('[data-cliente-campo]');
+        const nome = nomeCliente(id) || b.dataset.vazio;
+        $('[data-nome]', linha).textContent = nome;
+        $('[data-escolher]', linha).setAttribute('aria-label', `Cliente: ${nome}`);
+        const campoId = form.elements.clienteId;
+        campoId.value = id;
+        campoId.dispatchEvent(new Event('input', { bubbles: true }));
+      },
     });
   });
+}
+
+/** Tela de busca de cliente: recentes primeiro, busca por nome ou telefone e cadastro na hora. */
+function escolherCliente({ atual, opcional, aoEscolher }) {
+  const LIMITE = 60;
+  const sit = situacaoClientes();
+  const todos = store.all('clientes').slice().sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+  const ultimo = new Map();
+  for (const l of store.all('lancamentos')) {
+    if (l.clienteId && (l.criadoEm || '') > (ultimo.get(l.clienteId) || '')) ultimo.set(l.clienteId, l.criadoEm);
+  }
+  const recentes = todos.filter((c) => ultimo.has(c.id)).sort((a, b) => ultimo.get(b.id).localeCompare(ultimo.get(a.id))).slice(0, 5);
+  const linha = (c) => {
+    const x = sit.get(c.id);
+    const sub = x?.atrasado > 0 ? `${brl(x.atrasado)} em atraso` : c.telefone || '';
+    return `<button type="button" class="linha linha-toque" data-cli="${esc(c.id)}"><div class="linha-txt"><b>${esc(c.nome)}</b>${sub ? `<small class="${x?.atrasado > 0 ? 'txt-perigo' : ''}">${esc(sub)}</small>` : ''}</div>${c.id === atual ? icon('check', 'marcado') : ''}</button>`;
+  };
+  const lista = (texto) => {
+    const q = semAcento(texto.trim());
+    const num = soDigitos(texto);
+    const novo = `<button type="button" class="linha linha-botao" data-novo>${icon('userPlus')}<span>${texto.trim() ? `Cadastrar “${esc(texto.trim())}”` : 'Novo cliente'}</span></button>`;
+    if (!q) {
+      const vistos = todos.slice(0, LIMITE);
+      return grupo('', novo + (opcional && atual ? `<button type="button" class="linha linha-botao" data-cli="">${icon('x')}<span>Sem cliente</span></button>` : ''))
+        + (recentes.length && todos.length > 8 ? grupo('Recentes', recentes.map(linha).join('')) : '')
+        + (todos.length ? grupo('Todos', vistos.map(linha).join(''), todos.length > LIMITE ? `Mostrando ${LIMITE} de ${todos.length}. Digite para achar os outros.` : '') : '');
+    }
+    // Quem começa com o texto vem antes de quem só o contém.
+    const achados = todos.filter((c) => semAcento(c.nome).includes(q) || (num.length >= 3 && soDigitos(c.telefone).includes(num)));
+    achados.sort((a, b) => semAcento(b.nome).startsWith(q) - semAcento(a.nome).startsWith(q));
+    return (achados.length ? grupo('', achados.slice(0, LIMITE).map(linha).join('')) : '<p class="fraco sem-achado">Nenhum cliente com esse nome ou telefone.</p>') + grupo('', novo);
+  };
+  abrirFolha({
+    titulo: 'Escolher cliente',
+    corpo: `<label class="busca">${icon('search')}<input type="search" name="q" placeholder="Nome ou telefone" aria-label="Buscar cliente" enterkeyhint="done"></label><div data-lista>${lista('')}</div>`,
+    aoMontar: (f) => {
+      const q = f.form.elements.q;
+      q.focus();
+      const pronto = (id) => {
+        f.fechar();
+        aoEscolher(id);
+      };
+      q.addEventListener('input', () => ($('[data-lista]', f.form).innerHTML = lista(q.value)));
+      q.addEventListener('keydown', (ev) => {
+        if (ev.key !== 'Enter' || ev.isComposing || !q.value.trim()) return;
+        const primeiro = $('[data-cli]', f.form);
+        if (primeiro) pronto(primeiro.dataset.cli);
+      });
+      f.form.addEventListener('click', (ev) => {
+        const b = ev.target.closest('[data-cli]');
+        if (b) return pronto(b.dataset.cli);
+        if (!ev.target.closest('[data-novo]')) return;
+        const texto = q.value.trim();
+        const ehNumero = /^[\d\s()+-]+$/.test(texto);
+        f.fechar();
+        formCliente(null, (c) => aoEscolher(c.id), ehNumero ? { telefone: texto } : { nome: texto });
+      });
+    },
+  });
+}
+
+/** Última categoria usada com esta mesma descrição. */
+function categoriaDaDescricao(tipo, descricao) {
+  const d = semAcento(descricao.trim());
+  if (!d) return '';
+  let melhor = null;
+  for (const l of store.all('lancamentos')) {
+    if (l.tipo === tipo && l.categoria && semAcento(l.descricao) === d && (!melhor || (l.criadoEm || '') > (melhor.criadoEm || ''))) melhor = l;
+  }
+  return melhor?.categoria || '';
 }
 
 /** Atalho para o histórico de um registro (só para o dono, com a nuvem ligada). */
@@ -73,6 +152,9 @@ export function formLancamento({ id, tipo = 'receita', preset = {} } = {}) {
   const fixo = orig?.fixoId ? store.get(orig.fixoId) : null;
   const venda = orig?.vendaId ? store.get(orig.vendaId) : null;
 
+  let detalhes = !!orig; // lançamento novo começa só com o essencial
+  let catManual = !!st.categoria; // categoria escolhida à mão não é trocada pela sugestão
+
   const html = () => {
     const rec = st.tipo === 'receita';
     const origem = venda
@@ -83,17 +165,21 @@ export function formLancamento({ id, tipo = 'receita', preset = {} } = {}) {
     return `
       ${!orig && !ehFuncionario() ? segmentado('tipo', [['receita', 'Receita'], ['despesa', 'Despesa']], st.tipo, 'data-refaz') : ''}
       ${origem}
-      ${grupo('', campo({ rotulo: 'Descrição', nome: 'descricao', valor: st.descricao, dica: rec ? 'Ex.: 500 panfletos' : 'Ex.: Resma de papel A4', attrs: 'autofocus' })
-        + campo({ rotulo: 'Valor', nome: 'valor', tipo: 'dinheiro', valor: st.valor }))}
-      ${grupo('', campo({ rotulo: 'Categoria', nome: 'categoria', tipo: 'select', valor: st.categoria, vazio: 'Sem categoria', opcoes: comAtual(categorias(st.tipo), st.categoria) })
-        + (rec ? campoCliente(st.clienteId) : campo({ rotulo: 'Fornecedor', nome: 'fornecedor', valor: st.fornecedor, dica: 'Opcional' }))
-        + campo({ rotulo: st.pago ? 'Data' : 'Vencimento', nome: 'vencimento', tipo: 'date', valor: st.vencimento }))}
-      ${grupo('Pagamento', campo({ rotulo: rec ? 'Já recebi' : 'Já paguei', nome: 'pago', tipo: 'toggle', valor: st.pago, attrs: 'data-refaz' })
-        + (st.pago ? campo({ rotulo: rec ? 'Recebido em' : 'Pago em', nome: 'pagoEm', tipo: 'date', valor: st.pagoEm || hoje() }) : '')
+      ${grupo('', campo({ rotulo: 'Valor', nome: 'valor', tipo: 'dinheiro', valor: st.valor, attrs: 'autofocus' }), '').replace('class="lista"', 'class="lista valor-grande"')}
+      ${grupo('', campo({ rotulo: 'Descrição', nome: 'descricao', valor: st.descricao, dica: rec ? 'Ex.: 500 panfletos' : 'Ex.: Resma de papel A4' })
+        + (rec ? campoCliente(st.clienteId) : '')
         + campo({ rotulo: 'Forma', nome: 'forma', tipo: 'select', valor: st.forma, vazio: 'Não informada', opcoes: comAtual(config().formas, st.forma) })
-        + campo({ rotulo: 'Conta', nome: 'contaId', tipo: 'select', valor: st.contaId, opcoes: contasOps() }),
+        + campo({ rotulo: rec ? 'Já recebi' : 'Já paguei', nome: 'pago', tipo: 'toggle', valor: st.pago, attrs: 'data-refaz' })
+        + (st.pago ? '' : campo({ rotulo: 'Vencimento', nome: 'vencimento', tipo: 'date', valor: st.vencimento })),
         st.pago ? '' : rec ? 'Fica em “A receber” até você marcar como recebido.' : 'Fica em “A pagar” até você marcar como pago.')}
-      ${grupo('', campo({ rotulo: 'Observação', nome: 'obs', tipo: 'textarea', valor: st.obs || '', dica: 'Opcional' }))}
+      ${detalhes ? '' : `<section class="grupo" data-abre-detalhes><div class="lista"><button type="button" class="linha linha-toque" aria-expanded="false"><div class="linha-txt"><b>Mais detalhes</b><small data-resumo></small></div>${icon('chevD', 'seta')}</button></div></section>`}
+      <div data-detalhes ${detalhes ? '' : 'hidden'}>
+        ${grupo('', campo({ rotulo: 'Categoria', nome: 'categoria', tipo: 'select', valor: st.categoria, vazio: 'Sem categoria', opcoes: comAtual(categorias(st.tipo), st.categoria) })
+          + (rec ? '' : campo({ rotulo: 'Fornecedor', nome: 'fornecedor', valor: st.fornecedor, dica: 'Opcional' }))
+          + campo({ rotulo: 'Conta', nome: 'contaId', tipo: 'select', valor: st.contaId, opcoes: contasOps() })
+          + (st.pago ? campo({ rotulo: 'Data', nome: 'vencimento', tipo: 'date', valor: st.vencimento }) + campo({ rotulo: rec ? 'Recebido em' : 'Pago em', nome: 'pagoEm', tipo: 'date', valor: st.pagoEm || hoje() }) : ''))}
+        ${grupo('', campo({ rotulo: 'Observação', nome: 'obs', tipo: 'textarea', valor: st.obs || '', dica: 'Opcional' }))}
+      </div>
       ${orig && !orig.virtual ? linkHistorico(orig.id) : ''}
       ${orig ? botaoExcluir(fixo ? 'Pular este mês' : 'Excluir lançamento') : ''}`;
   };
@@ -115,8 +201,31 @@ export function formLancamento({ id, tipo = 'receita', preset = {} } = {}) {
     },
     aoMontar: (f) => {
       ligarContaDaForma(f.form);
+      ligarCliente(f.form);
+      // Linha "Mais detalhes": conta o que vai ser salvo sem precisar abrir.
+      const resumir = () => {
+        const el = $('[data-resumo]', f.form);
+        if (!el) return;
+        const v = lerForm(f.form);
+        el.textContent = [v.categoria || 'Sem categoria', store.get(v.contaId)?.nome, v.pago && (v.pagoEm === hoje() ? 'hoje' : dataBR(v.pagoEm))].filter(Boolean).join(' · ');
+      };
+      f.form.addEventListener('click', (ev) => {
+        if (!ev.target.closest('[data-abre-detalhes]')) return;
+        detalhes = true;
+        $('[data-abre-detalhes]', f.form).remove();
+        const d = $('[data-detalhes]', f.form);
+        d.hidden = false;
+        $('select', d)?.focus({ preventScroll: true });
+        d.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      });
+      f.form.addEventListener('input', (ev) => {
+        if (ev.target.name === 'categoria') catManual = !!ev.target.value;
+        if (ev.target.name === 'descricao' && !catManual) f.form.elements.categoria.value = categoriaDaDescricao(st.tipo, ev.target.value);
+        resumir();
+      });
+      f.form.addEventListener('change', () => setTimeout(resumir));
+      resumir();
       const ligar = () => {
-        ligarNovoCliente(f.form);
         $('[data-excluir]', f.form)?.addEventListener('click', async () => {
           const ok = await confirmar(fixo
             ? { titulo: 'Pular este mês?', mensagem: `“${st.descricao}” não será cobrado em ${mesNome(st.competencia)}. Os outros meses continuam.`, ok: 'Pular' }
@@ -142,7 +251,10 @@ export function formLancamento({ id, tipo = 'receita', preset = {} } = {}) {
         if (!ev.target.closest('[data-refaz]')) return;
         const antes = st.tipo;
         st = { ...st, ...lerForm(f.form) };
-        if (st.tipo !== antes) st.categoria = '';
+        if (st.tipo !== antes) {
+          catManual = false;
+          st.categoria = categoriaDaDescricao(st.tipo, st.descricao);
+        }
         if (st.pago && !st.pagoEm) st.pagoEm = st.vencimento <= hoje() ? st.vencimento : hoje();
         f.form.innerHTML = html();
         ligar();
@@ -240,7 +352,7 @@ export function formVenda({ clienteId = '' } = {}) {
       ${grupo('', campo({ rotulo: 'Observação', nome: 'obs', tipo: 'textarea', dica: 'Opcional' }))}`,
     acao: (f) => {
       const v = lerForm(f.form);
-      if (!v.clienteId || v.clienteId === '__novo') return erroCampo(f.form, 'clienteId', 'Escolha o cliente.');
+      if (!v.clienteId) return erroCampo(f.form, 'clienteId', 'Escolha o cliente.');
       if (!(v.total > 0)) return erroCampo(f.form, 'total', 'Informe o valor total.');
       if (!v.data) return erroCampo(f.form, 'data', 'Informe a data da venda.');
       if (!v.temEntrada) v.entradaValor = 0;
@@ -255,7 +367,7 @@ export function formVenda({ clienteId = '' } = {}) {
     aoMontar: (f) => {
       ligarContaDaForma(f.form);
       ligarContaDaForma(f.form, 'entradaForma', 'entradaContaId');
-      ligarNovoCliente(f.form);
+      ligarCliente(f.form, false);
       const previa = () => {
         const v = lerForm(f.form);
         $('[data-so-entrada]', f.form).hidden = !v.temEntrada;
@@ -330,13 +442,13 @@ export function detalheVenda(id) {
 
 // ---------- Cliente ----------
 
-export function formCliente(id, aoSalvar) {
+export function formCliente(id, aoSalvar, inicial = {}) {
   const c = id ? store.get(id) : null;
   abrirFolha({
     titulo: c ? 'Editar cliente' : 'Novo cliente',
     corpo: `
-      ${grupo('', campo({ rotulo: 'Nome', nome: 'nome', valor: c?.nome, dica: 'Nome ou empresa', attrs: 'autofocus' })
-        + campo({ rotulo: 'WhatsApp', nome: 'telefone', tipo: 'tel', valor: c?.telefone, dica: '(88) 90000-0000' })
+      ${grupo('', campo({ rotulo: 'Nome', nome: 'nome', valor: c?.nome || inicial.nome, dica: 'Nome ou empresa', attrs: 'autofocus' })
+        + campo({ rotulo: 'WhatsApp', nome: 'telefone', tipo: 'tel', valor: c?.telefone || inicial.telefone, dica: '(88) 90000-0000' })
         + campo({ rotulo: 'CPF / CNPJ', nome: 'doc', valor: c?.doc, dica: 'Opcional' })
         + campo({ rotulo: 'E-mail', nome: 'email', tipo: 'email', valor: c?.email, dica: 'Opcional' })
         + campo({ rotulo: 'Endereço', nome: 'endereco', valor: c?.endereco, dica: 'Opcional' }))}
@@ -452,9 +564,9 @@ export function formFixo({ id, tipo = 'despesa' } = {}) {
       aviso(orig ? 'Alterações salvas' : 'Fixo cadastrado');
     },
     aoMontar: (f) => {
+      ligarCliente(f.form);
       ligarContaDaForma(f.form);
       const ligar = () => {
-        ligarNovoCliente(f.form);
         $('[data-excluir]', f.form)?.addEventListener('click', async () => {
           if (!(await confirmar({ titulo: `Excluir “${orig.descricao}”?`, mensagem: 'Os meses já pagos continuam no caixa. As cobranças futuras deixam de aparecer.' }))) return;
           f.fechar();
