@@ -3,7 +3,7 @@
 
 import { store } from './store.js';
 import { $, esc, brl, hoje, round2, dataBR, dataExtenso, parseMoney } from './util.js';
-import { abrirFolha, confirmar, aviso, grupo, campo, lerForm, erroCampo, selo } from './ui.js';
+import { excluirComDesfazer, abrirFolha, confirmar, aviso, grupo, campo, lerForm, erroCampo, selo } from './ui.js';
 import { icon } from './icons.js';
 import { contasCaixa, infoFechamento, idFechamento } from './calc.js';
 import { salvarFechamento, ajustarFechamento, excluirFechamento } from './ops.js';
@@ -114,8 +114,7 @@ export function detalheFechamento(id) {
       } else if (ev.target.closest('[data-excluir]')) {
         if (!(await confirmar({ titulo: 'Excluir este fechamento?', mensagem: 'A contagem e o ajuste dela, se houver, serão apagados.' }))) return;
         f.fechar();
-        excluirFechamento(id);
-        aviso('Fechamento excluído');
+        excluirComDesfazer('Fechamento excluído', () => excluirFechamento(id));
       }
     }),
   });

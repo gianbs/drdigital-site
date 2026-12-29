@@ -76,7 +76,7 @@ export function criarVenda(dados) {
       salvarLancamento({
         ...base, id: uid(), descricao: dados.descricao, valor: entrada, vencimento: dados.data, entrada: true,
         pago: dados.entradaPaga !== false, pagoEm: dados.entradaPaga !== false ? dados.data : '',
-        forma: dados.entradaForma || dados.forma, contaId: dados.contaId,
+        forma: dados.entradaForma || dados.forma, contaId: dados.entradaContaId || dados.contaId,
       });
     }
     for (const p of parcelas) {

@@ -15,6 +15,7 @@ const cache = new Map();
 let versao = 0;
 let emLote = 0;
 let mudouNoLote = false;
+let diario = null; // o que havia antes de cada alteração, enquanto desfazivel() roda
 
 function abrir(nome) {
   return new Promise((ok, erro) => {
@@ -68,6 +69,12 @@ function avisar() {
   ouvintes.forEach((fn) => fn());
 }
 
+function anotar(id) {
+  if (!diario || diario.has(id)) return;
+  const d = docs.get(id);
+  diario.set(id, d && !d.deleted ? { col: d.col, data: d.data } : null);
+}
+
 export const store = {
   get versao() {
     return versao;
@@ -114,6 +121,19 @@ export const store = {
     }
   },
 
+  /** Roda fn e devolve uma função que põe tudo de volta como estava antes. */
+  desfazivel(fn) {
+    const antes = (diario = new Map());
+    try {
+      store.lote(fn);
+    } finally {
+      diario = null;
+    }
+    return () => store.lote(() => {
+      for (const [id, d] of antes) d ? store.put(d.col, { ...d.data, id }) : store.remove(id);
+    });
+  },
+
   vazio() {
     return docs.size === 0;
   },
@@ -134,6 +154,7 @@ export const store = {
 
   put(col, obj) {
     const { id = uid(), ...data } = obj;
+    anotar(id);
     const doc = { id, col, data, updatedAt: Date.now(), deleted: false, dirty: true };
     docs.set(id, doc);
     gravar('docs', (s) => s.put(doc));
@@ -144,6 +165,7 @@ export const store = {
   remove(id) {
     const d = docs.get(id);
     if (!d) return;
+    anotar(id);
     if (guardarLapides) {
       const doc = { id, col: d.col, data: {}, updatedAt: Date.now(), deleted: true, dirty: true };
       docs.set(id, doc);

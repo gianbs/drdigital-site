@@ -3,23 +3,65 @@
 
 import { $, $$, esc, parseMoney, num } from './util.js';
 import { icon } from './icons.js';
+import { store } from './store.js';
 
 const camadas = () => $('#camadas');
 const abertas = [];
 
+/** Só a camada de cima recebe toque e teclado; o que está atrás fica inerte. */
 function travar() {
   document.documentElement.classList.toggle('travado', abertas.length > 0);
+  $('#app').inert = abertas.length > 0;
+  abertas.forEach((c, i) => (c.el.inert = i < abertas.length - 1));
 }
+
+// Botão "voltar" do celular: com uma janela aberta, fecha a janela em vez de trocar de tela.
+// Para isso há uma entrada extra no histórico do navegador enquanto existir janela aberta.
+let armado = false;
+let saindo = false;
+let hashArmado = '';
+history.scrollRestoration = 'manual';
+function armar() {
+  if (armado || saindo) return;
+  history.pushState({ camada: 1 }, '');
+  armado = true;
+  hashArmado = location.hash;
+}
+/** Tira a entrada extra quando a última janela fecha (espera um pouco: às vezes outra abre em seguida). */
+function desarmar() {
+  setTimeout(() => {
+    if (abertas.length || !armado) return;
+    armado = false;
+    if (!history.state?.camada) return; // já foi para outra tela
+    saindo = true;
+    history.back();
+  }, 350);
+}
+addEventListener('popstate', () => {
+  if (saindo) {
+    saindo = false;
+    if (abertas.length) armar();
+    return;
+  }
+  if (!armado) return;
+  armado = false;
+  if (location.hash !== hashArmado || !abertas.length) return; // trocou de tela por um link
+  const topo = abertas[abertas.length - 1];
+  topo.cancelar ? topo.cancelar() : topo.fechar();
+  if (abertas.length) armar();
+});
 
 function fecharCamada(c) {
   const i = abertas.indexOf(c);
   if (i < 0) return;
   abertas.splice(i, 1);
   c.el.classList.add('saindo');
+  c.el.inert = true; // um segundo toque durante a animação não faz nada
   setTimeout(() => c.el.remove(), 260);
   travar();
   c.aoFechar?.();
   c.foco?.focus?.();
+  if (!abertas.length) desarmar();
 }
 
 function novaCamada(html, classe) {
@@ -31,6 +73,12 @@ function novaCamada(html, classe) {
   c.fechar = () => fecharCamada(c);
   abertas.push(c);
   travar();
+  armar();
+  const janela = $('[role]', el);
+  if (janela) {
+    janela.tabIndex = -1;
+    janela.focus({ preventScroll: true });
+  }
   requestAnimationFrame(() => el.classList.add('aberta'));
   return c;
 }
@@ -67,13 +115,35 @@ export function abrirFolha({ titulo, corpo, acao, textoAcao = 'Salvar', textoCan
   c.aoFechar = aoFechar;
   c.form = $('.folha-corpo', c.el);
   c.corpo = c.form;
+  let salvando = false;
   const ok = async () => {
-    if (!acao) return;
-    const r = await acao(c);
-    if (r !== false) c.fechar();
+    if (!acao || salvando || !abertas.includes(c)) return; // toque duplo não salva duas vezes
+    salvando = true;
+    try {
+      const r = await acao(c);
+      if (r !== false) c.fechar();
+    } finally {
+      salvando = false;
+    }
   };
+  // Cancelar, tocar fora, Esc ou "voltar": se algo foi digitado, pergunta antes de jogar fora.
+  let original = '';
+  const retrato = () => JSON.stringify(lerForm(c.form));
+  c.cancelar = async () => {
+    if (acao && c.mexeu && retrato() !== original
+      && !(await confirmar({ titulo: 'Descartar o que você digitou?', mensagem: 'As informações desta janela ainda não foram salvas.', ok: 'Descartar', cancelar: 'Continuar' }))) return;
+    c.fechar();
+  };
+  const mexeu = () => (c.mexeu = true);
+  c.form.addEventListener('input', mexeu);
+  c.form.addEventListener('change', mexeu);
+  c.form.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Enter' || ev.isComposing || ev.target.tagName !== 'INPUT') return;
+    ev.preventDefault();
+    ok();
+  });
   c.el.addEventListener('click', (ev) => {
-    if (ev.target.closest('[data-fechar]')) c.fechar();
+    if (ev.target.closest('[data-fechar]')) c.cancelar();
     else if (ev.target.closest('[data-ok]')) ok();
   });
   c.form.addEventListener('submit', (ev) => {
@@ -81,6 +151,7 @@ export function abrirFolha({ titulo, corpo, acao, textoAcao = 'Salvar', textoCan
     ok();
   });
   aoMontar?.(c);
+  original = retrato();
   const primeiro = $('[autofocus]', c.form);
   if (primeiro && matchMedia('(min-width: 900px)').matches) setTimeout(() => primeiro.focus(), 60);
   return c;
@@ -141,6 +212,17 @@ export function menuAcoes(itens, titulo = '') {
   return c;
 }
 
+/** Exclui e oferece "Desfazer" por alguns segundos. */
+export function excluirComDesfazer(texto, fn) {
+  const desfazer = store.desfazivel(fn);
+  aviso(texto, {
+    acao: () => {
+      desfazer();
+      aviso('Exclusão desfeita');
+    },
+  });
+}
+
 let avisoTimer;
 export function aviso(texto, { acao, rotulo = 'Desfazer', tipo = '' } = {}) {
   const box = $('#avisos');
@@ -150,7 +232,7 @@ export function aviso(texto, { acao, rotulo = 'Desfazer', tipo = '' } = {}) {
     box.innerHTML = '';
     acao();
   };
-  avisoTimer = setTimeout(() => (box.innerHTML = ''), acao ? 6000 : 3200);
+  avisoTimer = setTimeout(() => (box.innerHTML = ''), acao ? 8000 : 3200);
 }
 
 // ---------- Listas agrupadas e campos de formulário ----------

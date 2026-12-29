@@ -604,3 +604,6 @@ a.tile:hover { background: color-mix(in srgb, var(--superficie) 92%, var(--texto
 .empurra, .solto { margin-left: auto; }
 .linha-valor.solto { max-width: 65%; white-space: normal; text-align: right; }
 .linha-txt .mudanca { color: var(--texto); }
+
+/* A janela recebe o foco ao abrir (teclado e leitor de tela), sem contorno */
+.camada [role][tabindex="-1"]:focus { outline: 0; }

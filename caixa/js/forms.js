@@ -2,7 +2,7 @@
 
 import { store, config } from './store.js';
 import { $, $$, esc, brl, hoje, uid, round2, addMeses, ymAtual, ymAdd, mesCurto, mesNome, dataBR, dataCurta, prazoTexto, linkWhats, parseMoney } from './util.js';
-import { abrirFolha, confirmar, menuAcoes, aviso, grupo, campo, segmentado, lerForm, erroCampo, selo } from './ui.js';
+import { temCamadaAberta, excluirComDesfazer, abrirFolha, confirmar, menuAcoes, aviso, grupo, campo, segmentado, lerForm, erroCampo, selo } from './ui.js';
 import { icon } from './icons.js';
 import { formFechamento, detalheFechamento } from './fechamento.js';
 import { buscarEntrada, gerarParcelas, infoVenda, fimDoFixo, parcelaDoFixo, atrasado, nomeCliente, situacaoClientes } from './calc.js';
@@ -14,6 +14,24 @@ const contasOps = () => store.all('contas').map((c) => [c.id, c.nome]);
 const clientesOps = () => store.all('clientes').slice().sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')).map((c) => [c.id, c.nome]);
 const categorias = (tipo) => (tipo === 'receita' ? config().categoriasReceita : config().categoriasDespesa);
 const comAtual = (lista, atual) => (atual && !lista.includes(atual) ? [...lista, atual] : lista);
+
+/** Dinheiro vai para a gaveta; Pix, cartão, boleto e transferência vão para o banco. */
+function contaDaForma(forma, atual) {
+  const contas = store.all('contas');
+  const ehCaixa = (c) => c.tipo === 'caixa';
+  const conta = contas.find((c) => c.id === atual);
+  if (forma === 'Dinheiro') return conta && ehCaixa(conta) ? atual : contas.find(ehCaixa)?.id || atual;
+  if (/pix|cart[aã]o|boleto|transfer/i.test(forma || '')) return conta && !ehCaixa(conta) ? atual : contas.find((c) => !ehCaixa(c))?.id || atual;
+  return atual;
+}
+/** Ao trocar a forma de pagamento, a conta acompanha (e ainda pode ser mudada à mão). */
+function ligarContaDaForma(form, nomeForma = 'forma', nomeConta = 'contaId') {
+  form.addEventListener('change', (ev) => {
+    if (ev.target.name !== nomeForma) return;
+    const sel = form.elements[nomeConta];
+    if (sel) sel.value = contaDaForma(ev.target.value, sel.value);
+  });
+}
 
 function campoCliente(valor, rotulo = 'Cliente', vazio = 'Sem cliente') {
   return campo({ rotulo, nome: 'clienteId', tipo: 'select', valor, vazio, opcoes: [...clientesOps(), ['__novo', '+ Novo cliente…']] });
@@ -72,8 +90,8 @@ export function formLancamento({ id, tipo = 'receita', preset = {} } = {}) {
         + campo({ rotulo: st.pago ? 'Data' : 'Vencimento', nome: 'vencimento', tipo: 'date', valor: st.vencimento }))}
       ${grupo('Pagamento', campo({ rotulo: rec ? 'Já recebi' : 'Já paguei', nome: 'pago', tipo: 'toggle', valor: st.pago, attrs: 'data-refaz' })
         + (st.pago ? campo({ rotulo: rec ? 'Recebido em' : 'Pago em', nome: 'pagoEm', tipo: 'date', valor: st.pagoEm || hoje() }) : '')
-        + campo({ rotulo: 'Conta', nome: 'contaId', tipo: 'select', valor: st.contaId, opcoes: contasOps() })
-        + campo({ rotulo: 'Forma', nome: 'forma', tipo: 'select', valor: st.forma, vazio: 'Não informada', opcoes: comAtual(config().formas, st.forma) }),
+        + campo({ rotulo: 'Forma', nome: 'forma', tipo: 'select', valor: st.forma, vazio: 'Não informada', opcoes: comAtual(config().formas, st.forma) })
+        + campo({ rotulo: 'Conta', nome: 'contaId', tipo: 'select', valor: st.contaId, opcoes: contasOps() }),
         st.pago ? '' : rec ? 'Fica em “A receber” até você marcar como recebido.' : 'Fica em “A pagar” até você marcar como pago.')}
       ${grupo('', campo({ rotulo: 'Observação', nome: 'obs', tipo: 'textarea', valor: st.obs || '', dica: 'Opcional' }))}
       ${orig && !orig.virtual ? linkHistorico(orig.id) : ''}
@@ -96,16 +114,16 @@ export function formLancamento({ id, tipo = 'receita', preset = {} } = {}) {
       aviso(orig ? 'Alterações salvas' : v.tipo === 'receita' ? 'Receita registrada' : 'Despesa registrada');
     },
     aoMontar: (f) => {
+      ligarContaDaForma(f.form);
       const ligar = () => {
         ligarNovoCliente(f.form);
         $('[data-excluir]', f.form)?.addEventListener('click', async () => {
           const ok = await confirmar(fixo
             ? { titulo: 'Pular este mês?', mensagem: `“${st.descricao}” não será cobrado em ${mesNome(st.competencia)}. Os outros meses continuam.`, ok: 'Pular' }
-            : { titulo: 'Excluir lançamento?', mensagem: 'Essa ação não pode ser desfeita.' });
+            : { titulo: 'Excluir lançamento?', mensagem: `“${st.descricao}”, ${brl(st.valor)}.` });
           if (!ok) return;
-          excluirEntrada(orig.id);
           f.fechar();
-          aviso(fixo ? 'Mês pulado' : 'Lançamento excluído');
+          excluirComDesfazer(fixo ? 'Mês pulado' : 'Lançamento excluído', () => excluirEntrada(orig.id));
         });
       };
       ligar();
@@ -163,9 +181,10 @@ export function formPagamento(id) {
       </div>
       ${grupo('', campo({ rotulo: 'Valor', nome: 'valor', tipo: 'dinheiro', valor: e.valor })
         + campo({ rotulo: rec ? 'Recebido em' : 'Pago em', nome: 'pagoEm', tipo: 'date', valor: hoje() })
-        + campo({ rotulo: 'Conta', nome: 'contaId', tipo: 'select', valor: e.contaId || store.all('contas')[0]?.id, opcoes: contasOps() })
-        + campo({ rotulo: 'Forma', nome: 'forma', tipo: 'select', valor: e.forma || 'Pix', vazio: 'Não informada', opcoes: comAtual(config().formas, e.forma) }),
+        + campo({ rotulo: 'Forma', nome: 'forma', tipo: 'select', valor: e.forma || 'Pix', vazio: 'Não informada', opcoes: comAtual(config().formas, e.forma) })
+        + campo({ rotulo: 'Conta', nome: 'contaId', tipo: 'select', valor: contaDaForma(e.forma || 'Pix', e.contaId || store.all('contas')[0]?.id), opcoes: contasOps() }),
         `Se o valor for menor que ${brl(e.valor)}, o restante continua em aberto.`)}`,
+    aoMontar: (f) => ligarContaDaForma(f.form),
     acao: (f) => {
       const v = lerForm(f.form);
       if (!(v.valor > 0)) return erroCampo(f.form, 'valor', 'Informe o valor.');
@@ -210,6 +229,7 @@ export function formVenda({ clienteId = '' } = {}) {
       ${grupo('Entrada', campo({ rotulo: 'Com entrada', nome: 'temEntrada', tipo: 'toggle', valor: false })
         + `<div data-so-entrada hidden>${campo({ rotulo: 'Valor da entrada', nome: 'entradaValor', tipo: 'dinheiro' })
           + campo({ rotulo: 'Forma', nome: 'entradaForma', tipo: 'select', valor: 'Pix', opcoes: config().formas })
+          + campo({ rotulo: 'Conta', nome: 'entradaContaId', tipo: 'select', valor: contas[1]?.id || contas[0]?.id, opcoes: contasOps() })
           + campo({ rotulo: 'Entrada já recebida', nome: 'entradaPaga', tipo: 'toggle', valor: true })}</div>`)}
       ${grupo('Parcelas', campo({ rotulo: 'Quantidade', nome: 'nParcelas', tipo: 'select', valor: 2, opcoes: Array.from({ length: 24 }, (_, i) => [i + 1, `${i + 1}x`]) })
         + campo({ rotulo: '1º vencimento', nome: 'primeira', tipo: 'date', valor: addMeses(h, 1) })
@@ -233,6 +253,8 @@ export function formVenda({ clienteId = '' } = {}) {
       setTimeout(() => detalheVenda(id), 280);
     },
     aoMontar: (f) => {
+      ligarContaDaForma(f.form);
+      ligarContaDaForma(f.form, 'entradaForma', 'entradaContaId');
       ligarNovoCliente(f.form);
       const previa = () => {
         const v = lerForm(f.form);
@@ -296,8 +318,7 @@ export function detalheVenda(id) {
         if (!ev.target.closest('[data-excluir]')) return;
         if (!(await confirmar({ titulo: 'Excluir esta venda?', mensagem: 'As parcelas e os recebimentos dela também serão apagados.' }))) return;
         fo.fechar();
-        excluirVenda(id);
-        aviso('Venda excluída');
+        excluirComDesfazer('Venda excluída', () => excluirVenda(id));
       });
     },
   });
@@ -334,9 +355,8 @@ export function formCliente(id, aoSalvar) {
         const msg = s?.aberto > 0 ? `Ele ainda tem ${brl(s.aberto)} em aberto. Os lançamentos continuam no caixa, sem o nome do cliente.` : 'O histórico de lançamentos continua no caixa, sem o nome do cliente.';
         if (!(await confirmar({ titulo: `Excluir ${c.nome}?`, mensagem: msg }))) return;
         f.fechar();
-        excluirCliente(c.id);
-        if (location.hash.includes(c.id)) location.hash = '#/clientes';
-        aviso('Cliente excluído');
+        excluirComDesfazer('Cliente excluído', () => excluirCliente(c.id));
+        if (location.hash.includes(c.id)) location.replace('#/clientes');
       });
     },
   });
@@ -405,8 +425,8 @@ export function formFixo({ id, tipo = 'despesa' } = {}) {
             ? `<b>Acaba em ${esc(mesNome(fim))}.</b> ${fim < atual ? 'Já terminou.' : st.inicio > atual ? `Começa em ${esc(mesCurto(st.inicio))}.` : `Em ${esc(mesCurto(atual))} está na parcela ${parcelaDoFixo(st, atual)} de ${st.parcelas}.`}`
             : `<b>Acaba em ${esc(mesNome(fim))}.</b> ${faltam === 1 ? 'Falta 1 parcela' : `Faltam ${faltam} parcelas`}${st.valor ? ` (${brl(faltam * st.valor)})` : ''} a partir de ${esc(mesCurto(st.inicio))}.`
           : 'Use o parcelamento para financiamentos, compras parceladas e empréstimos: o app mostra quando acaba.')}
-      ${grupo('Pagamento', campo({ rotulo: 'Conta', nome: 'contaId', tipo: 'select', valor: st.contaId, opcoes: contasOps() })
-        + campo({ rotulo: 'Forma', nome: 'forma', tipo: 'select', valor: st.forma, vazio: 'Não informada', opcoes: comAtual(config().formas, st.forma) }))}
+      ${grupo('Pagamento', campo({ rotulo: 'Forma', nome: 'forma', tipo: 'select', valor: st.forma, vazio: 'Não informada', opcoes: comAtual(config().formas, st.forma) })
+        + campo({ rotulo: 'Conta', nome: 'contaId', tipo: 'select', valor: st.contaId, opcoes: contasOps() }))}
       ${orig ? grupo('', campo({ rotulo: 'Ativo', nome: 'ativo', tipo: 'toggle', valor: st.ativo !== false }), 'Desative para pausar as cobranças sem perder o histórico.') + botaoExcluir('Excluir') : ''}`;
   };
 
@@ -432,13 +452,13 @@ export function formFixo({ id, tipo = 'despesa' } = {}) {
       aviso(orig ? 'Alterações salvas' : 'Fixo cadastrado');
     },
     aoMontar: (f) => {
+      ligarContaDaForma(f.form);
       const ligar = () => {
         ligarNovoCliente(f.form);
         $('[data-excluir]', f.form)?.addEventListener('click', async () => {
           if (!(await confirmar({ titulo: `Excluir “${orig.descricao}”?`, mensagem: 'Os meses já pagos continuam no caixa. As cobranças futuras deixam de aparecer.' }))) return;
           f.fechar();
-          excluirFixo(orig.id);
-          aviso('Fixo excluído');
+          excluirComDesfazer('Fixo excluído', () => excluirFixo(orig.id));
         });
       };
       ligar();
@@ -484,7 +504,7 @@ export function formTransferencia(orig) {
       $('[data-excluir]', f.form)?.addEventListener('click', async () => {
         if (!(await confirmar({ titulo: 'Excluir transferência?' }))) return;
         f.fechar();
-        store.remove(orig.id);
+        excluirComDesfazer('Transferência excluída', () => store.remove(orig.id));
       });
     },
   });
@@ -512,7 +532,7 @@ export function formConta(id) {
       $('[data-excluir]', f.form)?.addEventListener('click', async () => {
         if (!(await confirmar({ titulo: `Excluir ${c.nome}?`, mensagem: 'Os lançamentos dessa conta passam a contar na primeira conta da lista.' }))) return;
         f.fechar();
-        store.remove(c.id);
+        excluirComDesfazer('Conta excluída', () => store.remove(c.id));
       });
     },
   });
@@ -560,5 +580,6 @@ export const acoesGlobais = {
   'editar-cliente': (el) => formCliente(el.dataset.id),
   'editar-fixo': (el) => formFixo({ id: el.dataset.id }),
   'cobrar': (el) => cobrar(el.dataset.id),
-  'ir': (el) => (location.hash = el.dataset.rota),
+  // Com uma janela aberta, troca a entrada extra do histórico para o "voltar" não precisar de dois toques.
+  'ir': (el) => (temCamadaAberta() ? location.replace(el.dataset.rota) : (location.hash = el.dataset.rota)),
 };
